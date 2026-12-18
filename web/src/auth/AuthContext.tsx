@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { trackEvent } from "../analytics/pendo";
 import { authApi, type Account, type User } from "../api/auth";
 import { clearSession, readSession, saveSession } from "./session";
 
@@ -42,14 +43,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const signedIn = await authApi.signIn(email, password);
     saveSession(signedIn);
     setSession(signedIn);
+    // Pendo Track Event: the API accepted the credentials and the session was saved.
+    trackEvent("Signed in", {
+      user_role: signedIn.user.role,
+      account_plan: signedIn.account.plan,
+    });
   }, []);
 
   const signOut = useCallback(async () => {
+    const signingOut = readSession();
+    let endedOnApi = false;
     try {
       await authApi.signOut();
+      endedOnApi = true;
     } finally {
       clearSession();
       setSession(null);
+      if (endedOnApi) {
+        // Pendo Track Event: the API ended the session and it was cleared from the browser.
+        // Sent before the Pendo session is cleared, so it's credited to the visitor who signed out.
+        trackEvent("Signed out", {
+          user_role: signingOut?.user.role ?? "unknown",
+          account_plan: signingOut?.account.plan ?? "unknown",
+        });
+      }
       // Start a fresh anonymous Novus (Pendo) visitor, so the next user isn't tracked as this one.
       pendo.clearSession();
     }
